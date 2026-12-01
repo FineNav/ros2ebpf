@@ -25,6 +25,7 @@ from ros2ebpf.api import compute_rates
 from ros2ebpf.api import ConnectError
 from ros2ebpf.api import format_table
 from ros2ebpf.api import HttpClient
+from ros2ebpf.api import LatencyWindow
 from ros2ebpf.api import load_fleet
 from ros2ebpf.api import resolve_targets
 from ros2ebpf.api import RpcError
@@ -204,3 +205,24 @@ def test_compute_rates_latency():
     for g in ('dds_lat', 'queue_lat', 'cb_lat'):
         assert r[f'{g}_sum'] == 4_000_000
         assert r[f'{g}_avg_ns'] == 1_000_000                       # sum / cnt
+
+
+def test_latency_window():
+    """A 5 s peak keeps record-breaking samples and drops ones older than 5 s."""
+    def row(mx, total, cnt):
+        r = _ep(2, 0x10, 'subscription', '/chatter', 0, comm='listener')
+        r['target'] = 'local'
+        for g in ('dds_lat', 'queue_lat', 'cb_lat'):
+            r.update({f'{g}_max': mx, f'{g}_sum': total, f'{g}_cnt': cnt})
+        return r
+
+    key = ('local', 'listener', '/chatter', '0')
+    w = LatencyWindow(seconds=5.0)
+    t = 1000.0
+    assert w.update([row(1_000_000, 1_000_000, 1)], now=t)[key] == [1_000_000.0] * 3
+    # a new cumulative max is a record set in this interval -> exact
+    assert w.update([row(3_000_000, 4_000_000, 2)], now=t + 1)[key] == [3_000_000.0] * 3
+    # no new record -> interval average stands in, previous peak still wins
+    assert w.update([row(3_000_000, 5_000_000, 3)], now=t + 2)[key] == [3_000_000.0] * 3
+    # once the 3e6 sample is older than 5 s, the peak falls back to recent values
+    assert w.update([row(3_000_000, 6_000_000, 4)], now=t + 7)[key] == [1_000_000.0] * 3

@@ -25,6 +25,7 @@ import time
 
 from ros2ebpf.api import compute_rates
 from ros2ebpf.api import format_table
+from ros2ebpf.api import LatencyWindow
 
 VIEWS = ('endpoints', 'processes', 'health')
 SORTS = ('rate', 'name', 'gaps')
@@ -104,6 +105,7 @@ class Monitor:
         self.errors = {}        # target -> error text
         self.updated = None
         self.frames = 0         # updates so far; rates need two
+        self.latency = LatencyWindow()   # rolling 5 s peak of DDS/queue/callback
 
     # ---- data -------------------------------------------------------------
     def update(self, statuses, snapshots, errors=None):
@@ -129,6 +131,11 @@ class Monitor:
                 self.processes.append(p)
             self.prev[target] = snap
         self._sort()
+        peaks = self.latency.update(self.endpoints)
+        for r in self.endpoints:
+            key = (r['target'], r['comm'], r['name'], str(r['domain_id']))
+            r['dds_lat_win_ns'], r['queue_lat_win_ns'], r['cb_lat_win_ns'] = peaks.get(
+                key, (0.0, 0.0, 0.0))
 
     def _sort(self):
         if self.sort == 'name':
@@ -201,11 +208,11 @@ class Monitor:
                   ','.join(str(p) for p in r['pids']), f"{r['rate']:.2f}",
                   f"{r['rate2']:.2f}" if r['kind'] in ('client', 'service') else '-',
                   r['seq_gaps'] if r['kind'] == 'subscription' else '-',
-                  *( [f"{r.get('dds_lat_avg_ns', 0)/1e6:.3f}", f"{r.get('queue_lat_avg_ns', 0)/1e6:.3f}",
-                      f"{r.get('cb_lat_avg_ns', 0)/1e6:.3f}"] if r['kind'] == 'subscription' else ['-', '-', '-'] ),
+                  *( [f"{r.get('dds_lat_win_ns', 0)/1e6:.3f}", f"{r.get('queue_lat_win_ns', 0)/1e6:.3f}",
+                      f"{r.get('cb_lat_win_ns', 0)/1e6:.3f}"] if r['kind'] == 'subscription' else ['-', '-', '-'] ),
                   sparkline(r['history'], charset=self.charset)] for r in rows]
         text = format_table(['Target', 'Kind', 'Name', 'Domain', 'Comm', 'PIDs', 'Hz', 'Hz(2nd)',
-                             'Gaps', 'DDS ms', 'Que ms', 'CB ms', f'last {HISTORY}'], table).splitlines()
+                             'Gaps', 'DDS max5', 'Que max5', 'CB max5', f'last {HISTORY}'], table).splitlines()
         styles = ['title', 'dim'] + [
             'warn' if (r['kind'] == 'subscription' and r['seq_gaps']) else ('dim' if r['rate'] == 0 else '')
             for r in rows]

@@ -24,11 +24,13 @@ Targets come from --socket (local), --host (one or more, any transport) or
 --robot (every host of that robot in fleet.yaml).
 """
 
+import collections
 import json
 import os
 import shlex
 import socket
 import subprocess
+import time
 import urllib.error
 import urllib.request
 
@@ -371,3 +373,53 @@ def compute_rates(snap_a, snap_b, *, topic=None, domain=None, kind=None):
         out.append(a)
     out.sort(key=lambda x: (-x['rate'], x['name']))
     return out
+
+
+class LatencyWindow:
+    """Rolling recent peak (default 5 s) of the three latency groups.
+
+    Snapshots carry only cumulative min/max/sum/cnt. When the cumulative max
+    grows between two polls, that new value is a record set in the interval,
+    so it is exact. Otherwise the interval average (dsum/dcnt) is the best
+    available stand-in; the reported peak is therefore a best-effort recent
+    peak, not a strict sample maximum.
+    """
+
+    def __init__(self, seconds=5.0):
+        self.seconds = seconds
+        self.prev = {}
+        self.samples = {}
+
+    def update(self, rows, now=None):
+        """Feed rows from ``compute_rates`` (with ``target`` set); return key -> [dds, queue, cb]."""
+        now = time.time() if now is None else now
+        result = {}
+        for r in rows:
+            if r.get('kind') != 'subscription':
+                continue
+            key = (r.get('target'), r['comm'], r['name'], str(r['domain_id']))
+            prev = self.prev.get(key)
+            vals = []
+            for g in LAT_GROUPS:
+                if prev is None:
+                    # No prior row to diff against: seed with the cumulative
+                    # average so the first poll (e.g. `--once`) is useful.
+                    cnt = r.get(f'{g}_cnt', 0)
+                    total = r.get(f'{g}_sum', 0)
+                    vals.append(total / cnt if cnt > 0 else 0.0)
+                    continue
+                mx, pmx = r.get(f'{g}_max', 0), prev.get(f'{g}_max', 0)
+                if mx > pmx:
+                    vals.append(float(mx))          # new record in this interval
+                else:
+                    dcnt = r.get(f'{g}_cnt', 0) - prev.get(f'{g}_cnt', 0)
+                    dsum = r.get(f'{g}_sum', 0) - prev.get(f'{g}_sum', 0)
+                    vals.append(max(0, dsum) / dcnt if dcnt > 0 else 0.0)
+            self.prev[key] = {f'{g}_{s}': r.get(f'{g}_{s}', 0)
+                              for g in LAT_GROUPS for s in ('max', 'sum', 'cnt')}
+            samples = self.samples.setdefault(key, collections.deque())
+            samples.append((now, vals))
+            while samples and samples[0][0] < now - self.seconds:
+                samples.popleft()
+            result[key] = [max(v[i] for _, v in samples) for i in range(len(LAT_GROUPS))]
+        return result

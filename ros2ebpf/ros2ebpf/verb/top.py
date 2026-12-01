@@ -19,6 +19,7 @@ import time
 from ros2ebpf.api import compute_rates
 from ros2ebpf.api import ConnectError
 from ros2ebpf.api import format_table
+from ros2ebpf.api import LatencyWindow
 from ros2ebpf.api import resolve_targets
 from ros2ebpf.api import RpcError
 from ros2ebpf.verb import VerbExtension
@@ -51,6 +52,7 @@ class TopVerb(VerbExtension):
             return 2
         try:
             prev = {c.name: c.call('snapshot') for c in clients}
+            window = LatencyWindow()
             while True:
                 time.sleep(max(args.interval, 0.2))
                 cur = {}
@@ -61,6 +63,11 @@ class TopVerb(VerbExtension):
                                            domain=args.domain, kind=args.kind):
                         r['target'] = c.name
                         rows.append(r)
+                peaks = window.update(rows)
+                for r in rows:
+                    key = (r['target'], r['comm'], r['name'], str(r['domain_id']))
+                    r['dds_lat_win_ns'], r['queue_lat_win_ns'], r['cb_lat_win_ns'] = peaks.get(
+                        key, (0.0, 0.0, 0.0))
                 prev = cur
                 rows.sort(key=lambda r: (-r['rate'], r['name']))
                 rows = rows[:args.lines]
@@ -76,13 +83,13 @@ class TopVerb(VerbExtension):
                         f"{r['rate']:.2f}",
                         f"{r['rate2']:.2f}" if r['kind'] in ('client', 'service') else '-',
                         r['seq_gaps'] if r['kind'] == 'subscription' else '-',
-                        *( [f"{r.get('dds_lat_avg_ns', 0)/1e6:.3f}", f"{r.get('queue_lat_avg_ns', 0)/1e6:.3f}",
-                            f"{r.get('cb_lat_avg_ns', 0)/1e6:.3f}"] if r['kind'] == 'subscription'
+                        *( [f"{r.get('dds_lat_win_ns', 0)/1e6:.3f}", f"{r.get('queue_lat_win_ns', 0)/1e6:.3f}",
+                            f"{r.get('cb_lat_win_ns', 0)/1e6:.3f}"] if r['kind'] == 'subscription'
                            else ['-', '-', '-'] ),
                     ] for r in rows]
                     print(format_table(
                         ['Target', 'Kind', 'Name', 'Domain', 'Comm', 'PIDs', 'Hz', 'Hz(2nd)', 'Gaps',
-                         'DDS ms', 'Que ms', 'CB ms'], table))
+                         'DDS max5', 'Que max5', 'CB max5'], table))
                     if not rows:
                         print('(no endpoint activity in this interval)')
                 sys.stdout.flush()
