@@ -33,6 +33,7 @@ HELP = [
     '  /   filter rows (name, comm, kind, target, domain, pid); Enter applies, Esc cancels',
     '  c   clear the filter',
     '  s   cycle the sort of the endpoints view: rate, name, gaps',
+    '  mouse wheel, ^v / PgUp / PgDn scroll the visible table',
     '  ?   this help',
     '  q   quit',
     '',
@@ -107,6 +108,7 @@ class MonitorVerb(VerbExtension):
     @staticmethod
     def _loop(scr, clients, monitor, color):
         curses.curs_set(0)
+        curses.mousemask(curses.BUTTON4_PRESSED | curses.BUTTON5_PRESSED)
         scr.timeout(100)
         attrs = {'': curses.A_NORMAL, 'dim': curses.A_DIM, 'title': curses.A_BOLD,
                  'header': curses.A_REVERSE, 'ok': curses.A_BOLD, 'warn': curses.A_BOLD, 'bad': curses.A_BOLD}
@@ -148,9 +150,20 @@ class MonitorVerb(VerbExtension):
             if show_help:
                 show_help = False
                 continue
+            if ch == curses.KEY_MOUSE:
+                try:
+                    bstate = curses.getmouse()[4]
+                except curses.error:
+                    continue
+                if bstate & curses.BUTTON4_PRESSED:
+                    monitor.scroll_by(-1)
+                elif bstate & curses.BUTTON5_PRESSED:
+                    monitor.scroll_by(1)
+                continue
             if editing is not None:
                 if ch in (10, 13, curses.KEY_ENTER):
                     monitor.filter, editing = editing, None
+                    monitor.scroll = 0
                 elif ch == 27:
                     editing = None
                 elif ch in (curses.KEY_BACKSPACE, 127, 8):
@@ -162,16 +175,29 @@ class MonitorVerb(VerbExtension):
                 return
             if ch == ord('e'):
                 monitor.set_view('endpoints')
+                monitor.scroll = 0
             elif ch == ord('p'):
                 monitor.set_view('processes')
+                monitor.scroll = 0
             elif ch == ord('h'):
                 monitor.set_view('health')
+                monitor.scroll = 0
             elif ch == ord('/'):
                 editing = ''
             elif ch == ord('c') or ch == 27:
                 monitor.filter = ''
+                monitor.scroll = 0
             elif ch == ord('s'):
                 monitor.next_sort()
+                monitor.scroll = 0
+            elif ch == curses.KEY_UP:
+                monitor.scroll_by(-1)
+            elif ch == curses.KEY_DOWN:
+                monitor.scroll_by(1)
+            elif ch == curses.KEY_PPAGE:
+                monitor.scroll_by(-(height - 4))
+            elif ch == curses.KEY_NPAGE:
+                monitor.scroll_by(height - 4)
             elif ch == ord('?'):
                 show_help = True
             elif ch == curses.KEY_RESIZE:

@@ -154,6 +154,22 @@ def test_render_height():
     assert len(lines) == 5 and lines[-1][0] == m.KEYS_HELP[:100]
 
 
+def test_render_scroll():
+    mon = _monitor()
+    full = [t for t, _ in mon.render(width=100)]
+    assert len(full) >= 10
+    top = mon.render(width=100, height=6)
+    assert len(top) == 6
+    first = top[3][0]
+    mon.scroll_by(2)
+    down = mon.render(width=100, height=6)
+    assert down[3][0] != first and down[3][0] in full
+    mon.scroll_by(1000)                                            # clamp at the bottom
+    assert len(mon.render(width=100, height=6)) == 6
+    mon.scroll_by(-1000)                                           # clamp at the top
+    assert mon.scroll == 0 and mon.render(width=100, height=6)[3][0] == first
+
+
 class _Client:
     """Stands in for a UnixClient: answers status and snapshot, alternating snapshots."""
 

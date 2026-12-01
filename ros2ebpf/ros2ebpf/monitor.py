@@ -32,7 +32,8 @@ SORTS = ('rate', 'name', 'gaps')
 SPARK_UTF8 = ' ▁▂▃▄▅▆▇█'
 SPARK_ASCII = ' .:-=+*#%'
 HISTORY = 12          # sparkline width, in intervals
-KEYS_HELP = 'e endpoints  p processes  h health  / filter  s sort  c clear  ? help  q quit'
+KEYS_HELP = ('e endpoints  p processes  h health  / filter  s sort  c clear  '
+             'wheel/^v scroll  ? help  q quit')
 
 # styles the front end maps to colours: 'header', 'ok', 'warn', 'bad', 'dim', 'title', ''
 Line = tuple  # (text, style)
@@ -106,6 +107,7 @@ class Monitor:
         self.updated = None
         self.frames = 0         # updates so far; rates need two
         self.latency = LatencyWindow()   # rolling 5 s peak of DDS/queue/callback
+        self.scroll = 0         # first body line shown in the curses view
 
     # ---- data -------------------------------------------------------------
     def update(self, statuses, snapshots, errors=None):
@@ -271,11 +273,19 @@ class Monitor:
             lines.append(('', ''))
         return lines or [('(no status yet)', 'dim')]
 
+    def scroll_by(self, delta):
+        """Move the body viewport; ``render`` clamps it to the available rows."""
+        self.scroll = max(0, self.scroll + delta)
+
     def render(self, width=120, height=None):
-        """Header + body + key line, as styled lines; ``height`` truncates the body."""
-        lines = self.header(width) + [('', '')] + self.body()
-        if height is not None and len(lines) > height - 1:
-            lines = lines[:height - 1]
+        """Header + scrollable body + key line, as styled lines."""
+        head = self.header(width) + [('', '')]
+        body = self.body()
+        if height is not None:
+            avail = max(0, height - 1 - len(head))   # one line reserved for the key help
+            self.scroll = max(0, min(self.scroll, max(0, len(body) - avail)))
+            body = body[self.scroll:self.scroll + avail]
+        lines = head + body
         lines.append((KEYS_HELP[:width], 'dim'))
         return lines
 
