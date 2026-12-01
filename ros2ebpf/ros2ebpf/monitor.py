@@ -201,9 +201,11 @@ class Monitor:
                   ','.join(str(p) for p in r['pids']), f"{r['rate']:.2f}",
                   f"{r['rate2']:.2f}" if r['kind'] in ('client', 'service') else '-',
                   r['seq_gaps'] if r['kind'] == 'subscription' else '-',
+                  *( [f"{r.get('dds_lat_avg_ns', 0)/1e6:.3f}", f"{r.get('queue_lat_avg_ns', 0)/1e6:.3f}",
+                      f"{r.get('cb_lat_avg_ns', 0)/1e6:.3f}"] if r['kind'] == 'subscription' else ['-', '-', '-'] ),
                   sparkline(r['history'], charset=self.charset)] for r in rows]
         text = format_table(['Target', 'Kind', 'Name', 'Domain', 'Comm', 'PIDs', 'Hz', 'Hz(2nd)',
-                             'Gaps', f'last {HISTORY}'], table).splitlines()
+                             'Gaps', 'DDS ms', 'Que ms', 'CB ms', f'last {HISTORY}'], table).splitlines()
         styles = ['title', 'dim'] + [
             'warn' if (r['kind'] == 'subscription' and r['seq_gaps']) else ('dim' if r['rate'] == 0 else '')
             for r in rows]

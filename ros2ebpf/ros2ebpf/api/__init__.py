@@ -297,6 +297,28 @@ def format_table(headers, rows):
     return '\n'.join(lines)
 
 
+LAT_GROUPS = ('dds_lat', 'queue_lat', 'cb_lat')
+LAT_STATS = ('min', 'max', 'sum', 'cnt')
+
+
+def _latency_seed():
+    return {f'{g}_{s}': 0 for g in LAT_GROUPS for s in LAT_STATS}
+
+
+def _merge_latency(dst, e):
+    """Sum/count merge; min/max merge (0 means "no samples", as in the BPF map)."""
+    for g in LAT_GROUPS:
+        for s in LAT_STATS:
+            v = e.get(f'{g}_{s}_ns', 0)
+            k = f'{g}_{s}'
+            if s == 'min':
+                dst[k] = v if not dst[k] else min(dst[k], v)
+            elif s == 'max':
+                dst[k] = max(dst[k], v)
+            else:
+                dst[k] += v
+
+
 def compute_rates(snap_a, snap_b, *, topic=None, domain=None, kind=None):
     """
     Per-(comm, kind, name) rates between two `snapshot` results.
@@ -325,17 +347,24 @@ def compute_rates(snap_a, snap_b, *, topic=None, domain=None, kind=None):
         d2 = e['count2'] - (prev['count2'] if prev else 0)
         dg = e['seq_gaps'] - (prev['seq_gaps'] if prev else 0)
         key = (e.get('comm', ''), e['kind'], e['name'], str(e.get('domain_id')))
-        a = agg.setdefault(key, {'comm': key[0], 'kind': key[1], 'name': key[2], 'domain_id': key[3],
-                                 'count': 0, 'count2': 0, 'seq_gaps': 0, 'endpoints': 0, 'pids': set()})
+        seed = {'comm': key[0], 'kind': key[1], 'name': key[2], 'domain_id': key[3],
+                'count': 0, 'count2': 0, 'seq_gaps': 0, 'endpoints': 0, 'pids': set()}
+        seed.update(_latency_seed())
+        a = agg.setdefault(key, seed)
         a['count'] += d1
         a['count2'] += d2
         a['seq_gaps'] += dg
         a['endpoints'] += 1
         a['pids'].add(e['pid'])
+        if e['kind'] == 'subscription':
+            _merge_latency(a, e)
     out = []
     for a in agg.values():
         a['rate'] = a['count'] / dt
         a['rate2'] = a['count2'] / dt
+        for g in LAT_GROUPS:
+            cnt = a[f'{g}_cnt']
+            a[f'{g}_avg_ns'] = a[f'{g}_sum'] / cnt if cnt else 0
         a['pids'] = sorted(a['pids'])
         out.append(a)
     out.sort(key=lambda x: (-x['rate'], x['name']))

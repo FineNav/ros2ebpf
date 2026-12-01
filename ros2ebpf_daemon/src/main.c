@@ -342,6 +342,22 @@ static struct json_object *snapshot_json(struct daemon *d)
             json_object_object_add(x, "seq_gaps", json_object_new_int64((int64_t)e->stats.seq_gaps));
             json_object_object_add(x, "seq_lost", json_object_new_int64((int64_t)e->stats.seq_lost));
             json_object_object_add(x, "period_sum_ns", json_object_new_int64((int64_t)e->stats.period_sum_ns));
+            /* latency summaries (see docs/metrics.md) */
+            static const char *lat_keys[] = {
+                "dds_lat_min_ns", "dds_lat_max_ns", "dds_lat_sum_ns", "dds_lat_cnt",
+                "cb_lat_min_ns", "cb_lat_max_ns", "cb_lat_sum_ns", "cb_lat_cnt",
+                "queue_lat_min_ns", "queue_lat_max_ns", "queue_lat_sum_ns", "queue_lat_cnt",
+            };
+            const __u64 *lat_vals[] = {
+                &e->stats.dds_lat_min_ns, &e->stats.dds_lat_max_ns,
+                &e->stats.dds_lat_sum_ns, &e->stats.dds_lat_cnt,
+                &e->stats.cb_lat_min_ns, &e->stats.cb_lat_max_ns,
+                &e->stats.cb_lat_sum_ns, &e->stats.cb_lat_cnt,
+                &e->stats.queue_lat_min_ns, &e->stats.queue_lat_max_ns,
+                &e->stats.queue_lat_sum_ns, &e->stats.queue_lat_cnt,
+            };
+            for (size_t k = 0; k < sizeof(lat_keys) / sizeof(lat_keys[0]); k++)
+                json_object_object_add(x, lat_keys[k], json_object_new_int64((int64_t)*lat_vals[k]));
             const char *comm = "";
             __u32 domain = ROS2EBPF_DOMAIN_UNKNOWN;
             char commbuf[ROS2EBPF_COMM_LEN] = "";

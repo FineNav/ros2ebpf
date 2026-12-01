@@ -76,9 +76,13 @@ class TopVerb(VerbExtension):
                         f"{r['rate']:.2f}",
                         f"{r['rate2']:.2f}" if r['kind'] in ('client', 'service') else '-',
                         r['seq_gaps'] if r['kind'] == 'subscription' else '-',
+                        *( [f"{r.get('dds_lat_avg_ns', 0)/1e6:.3f}", f"{r.get('queue_lat_avg_ns', 0)/1e6:.3f}",
+                            f"{r.get('cb_lat_avg_ns', 0)/1e6:.3f}"] if r['kind'] == 'subscription'
+                           else ['-', '-', '-'] ),
                     ] for r in rows]
                     print(format_table(
-                        ['Target', 'Kind', 'Name', 'Domain', 'Comm', 'PIDs', 'Hz', 'Hz(2nd)', 'Gaps'], table))
+                        ['Target', 'Kind', 'Name', 'Domain', 'Comm', 'PIDs', 'Hz', 'Hz(2nd)', 'Gaps',
+                         'DDS ms', 'Que ms', 'CB ms'], table))
                     if not rows:
                         print('(no endpoint activity in this interval)')
                 sys.stdout.flush()
