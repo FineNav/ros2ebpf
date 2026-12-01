@@ -114,8 +114,9 @@ Maintainer: ros2ebpf builder <ros2ebpf@local>
 Homepage: https://github.com/fujitatomoya/ros2ebpf
 Description: eBPF endpoint statistics for ROS 2 Humble (amd64)
  Query and control ros2ebpfd via the 'ros2 ebpf' CLI. Tracks rmw publish/take,
- service calls and UDP drops with eBPF uprobes. A self-contained libbpf 1.x is
- bundled because Ubuntu 22.04 only ships libbpf 0.5.
+ service calls and UDP drops with eBPF uprobes, plus DDS transport, DDS queue
+ and subscription callback latency. A self-contained libbpf 1.x is bundled
+ because Ubuntu 22.04 only ships libbpf 0.5.
  .
  This package also carries the humble offset table (16/16) for the rmw handles.
  On install: /etc/ros2ebpf/config.yaml is created from the example with the
