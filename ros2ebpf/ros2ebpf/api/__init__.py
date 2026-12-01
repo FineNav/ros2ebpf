@@ -309,7 +309,9 @@ def _merge_latency(dst, e):
     """Sum/count merge; min/max merge (0 means "no samples", as in the BPF map)."""
     for g in LAT_GROUPS:
         for s in LAT_STATS:
-            v = e.get(f'{g}_{s}_ns', 0)
+            # The snapshot serializes time values as `<group>_<stat>_ns` but the
+            # sample count as `<group>_cnt` (no suffix), matching maps.h.
+            v = e.get(f'{g}_{s}' + ('' if s == 'cnt' else '_ns'), 0)
             k = f'{g}_{s}'
             if s == 'min':
                 dst[k] = v if not dst[k] else min(dst[k], v)

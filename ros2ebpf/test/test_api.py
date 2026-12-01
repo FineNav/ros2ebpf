@@ -180,3 +180,27 @@ def test_compute_rates():
     assert compute_rates(a, b, domain=5)[0]['name'] == '/new'
     assert compute_rates(a, b, kind='client')[0]['name'] == '/add'
     assert compute_rates(b, a) == []                               # non-positive dt
+
+
+def test_compute_rates_latency():
+    """Latency avg needs the count field; the daemon sends `<group>_cnt` (no `_ns`)."""
+    def sub(handle, cnt, total, lo, hi):
+        e = _ep(2, handle, 'subscription', '/chatter', 0, comm='listener')
+        for g in ('dds_lat', 'queue_lat', 'cb_lat'):
+            e.update({f'{g}_cnt': cnt, f'{g}_sum_ns': total,
+                      f'{g}_min_ns': lo, f'{g}_max_ns': hi})
+        return e
+
+    a = {'ts_ns': 0, 'endpoints': [sub(0x10, 0, 0, 0, 0)]}
+    b = {'ts_ns': 2_000_000_000, 'endpoints': [
+        sub(0x10, 2, 1_000_000, 400_000, 600_000),
+        sub(0x20, 2, 3_000_000, 1_000_000, 2_000_000),
+    ]}
+    rows = compute_rates(a, b)
+    assert len(rows) == 1
+    r = rows[0]
+    assert r['dds_lat_cnt'] == 4                                   # counts add up
+    assert r['dds_lat_min'] == 400_000 and r['dds_lat_max'] == 2_000_000
+    for g in ('dds_lat', 'queue_lat', 'cb_lat'):
+        assert r[f'{g}_sum'] == 4_000_000
+        assert r[f'{g}_avg_ns'] == 1_000_000                       # sum / cnt
