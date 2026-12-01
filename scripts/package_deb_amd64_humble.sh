@@ -184,7 +184,13 @@ fi
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload
     systemctl enable ros2ebpf.service
-    systemctl start ros2ebpf.service || true
+    # `start` is a no-op on an already-active service: without a restart the
+    # daemon keeps running the previous binary after an upgrade.
+    if systemctl is-active --quiet ros2ebpf.service; then
+        systemctl restart ros2ebpf.service || true
+    else
+        systemctl start ros2ebpf.service || true
+    fi
     echo "ros2ebpf: systemd service enabled"
 fi
 EOF
