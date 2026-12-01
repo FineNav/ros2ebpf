@@ -18,7 +18,7 @@ int main(int argc, char **argv)
 
     struct config c;
     config_defaults(&c);
-    CHECK(c.n_buckets == 10 && c.probe_publish && c.read_environ && c.discover_shims);
+    CHECK(c.n_buckets == 10 && c.probe_publish && c.read_environ && c.discover_shims && c.probe_callback);
     CHECK(c.n_exclude == 2 && !strcmp(c.exclude[1], "/rosout"));
     CHECK(config_load(&c, path) == 0);
     CHECK(!strcmp(c.host, "main"));
@@ -29,7 +29,8 @@ int main(int argc, char **argv)
     CHECK(!strcmp(c.shims[1].path, "/ws/install/lib/librmw_implementation.so") && !c.shims[1].arch[0]);
     CHECK(c.discover_shims == 0);
     CHECK(c.read_environ == 1 && c.default_domain_id == 3);
-    CHECK(c.probe_publish == 1 && c.probe_take == 1 && c.probe_services == 0 && c.probe_udp_drops == 1);
+    CHECK(c.probe_publish == 1 && c.probe_take == 1 && c.probe_services == 0 &&
+          c.probe_callback == 0 && c.probe_udp_drops == 1);
     CHECK(c.n_seq_gap == 2 && !strcmp(c.seq_gap[0], "/lidar/points") && !strcmp(c.seq_gap[1], "/camera/image_raw"));
     CHECK(c.seq_gap_all == 0);
     CHECK(c.n_exclude == 2 && !strcmp(c.exclude[0], "/parameter_events") && !strcmp(c.exclude[1], "/rosout"));
@@ -58,12 +59,17 @@ int main(int argc, char **argv)
     CHECK(config_runtime_immutable_changed(&c, &c2) == 1);
     CHECK(config_runtime_immutable_changed(&c, &c) == 0);
 
-    /* offsets: Rolling only, x86_64 and aarch64 */
+    /* offsets: Rolling and Humble, x86_64 and aarch64 */
     const struct offset_entry *e = offsets_lookup("rolling", "x86_64");
-    CHECK(e && e->name_off == 16 && e->msginfo_pubseq == 16);
+    CHECK(e && e->name_off == 16 && e->msginfo_pubseq == 16 &&
+          e->msginfo_src_ts == 0 && e->msginfo_recv_ts == 8);
     e = offsets_lookup("rolling", "aarch64");
     CHECK(e && e->name_off == 16 && e->msginfo_pubseq == 16);
-    CHECK(offsets_lookup("humble", "x86_64") == NULL);
+    e = offsets_lookup("humble", "x86_64");
+    CHECK(e && e->name_off == 16 && e->msginfo_pubseq == 16 &&
+          e->msginfo_src_ts == 0 && e->msginfo_recv_ts == 8);
+    e = offsets_lookup("humble", "aarch64");
+    CHECK(e && e->msginfo_recv_ts == 8);
     CHECK(offsets_lookup("rolling", "riscv64") == NULL);
     CHECK(offsets_lookup("", "x86_64") == NULL);
     char d[32];

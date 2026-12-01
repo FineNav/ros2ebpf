@@ -21,7 +21,7 @@ void config_defaults(struct config *c)
     c->discover_shims = 1;
     c->read_environ = 1;
     c->default_domain_id = 0;
-    c->probe_publish = c->probe_take = c->probe_services = c->probe_udp_drops = 1;
+    c->probe_publish = c->probe_take = c->probe_services = c->probe_callback = c->probe_udp_drops = 1;
     static const double b[] = { 0.0005, 0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.5, 1 };
     c->n_buckets = sizeof(b) / sizeof(b[0]);
     memcpy(c->buckets, b, sizeof(b));
@@ -83,6 +83,7 @@ static int apply(struct config *c, const char *path, const char *val, int in_seq
     else if (!strcmp(path, "probes.publish")) { if (parse_bool(val, &c->probe_publish)) goto bad; }
     else if (!strcmp(path, "probes.take")) { if (parse_bool(val, &c->probe_take)) goto bad; }
     else if (!strcmp(path, "probes.services")) { if (parse_bool(val, &c->probe_services)) goto bad; }
+    else if (!strcmp(path, "probes.callback")) { if (parse_bool(val, &c->probe_callback)) goto bad; }
     else if (!strcmp(path, "probes.udp_drops")) { if (parse_bool(val, &c->probe_udp_drops)) goto bad; }
     else if (!strcmp(path, "probes.seq_gap")) {
         if (!in_seq) {

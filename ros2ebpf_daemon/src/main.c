@@ -144,6 +144,7 @@ static void sync_families(struct daemon *d)
     p->configured[FAM_PUBLISH] = d->cfg.probe_publish;
     p->configured[FAM_TAKE] = d->cfg.probe_take;
     p->configured[FAM_SERVICES] = d->cfg.probe_services;
+    p->configured[FAM_CALLBACK] = d->cfg.probe_callback;
     p->configured[FAM_UDP_DROPS] = d->cfg.probe_udp_drops;
     for (int f = 0; f < FAM_COUNT; f++) {
         if (p->configured[f] && !p->enabled[f])
@@ -231,7 +232,8 @@ static struct json_object *status_json(struct daemon *d)
     }
     json_object_object_add(o, "shims", shims);
 
-    int healthy = p->n_shims > 0 || !(d->cfg.probe_publish || d->cfg.probe_take || d->cfg.probe_services);
+    int healthy = p->n_shims > 0 ||
+        !(d->cfg.probe_publish || d->cfg.probe_take || d->cfg.probe_services || d->cfg.probe_callback);
     struct json_object *probes = json_object_new_object();
     for (int f = 0; f < FAM_COUNT; f++) {
         struct json_object *fo = json_object_new_object();
@@ -386,6 +388,7 @@ static struct json_object *config_json(struct daemon *d)
     json_object_object_add(pr, "publish", json_object_new_boolean(c->probe_publish));
     json_object_object_add(pr, "take", json_object_new_boolean(c->probe_take));
     json_object_object_add(pr, "services", json_object_new_boolean(c->probe_services));
+    json_object_object_add(pr, "callback", json_object_new_boolean(c->probe_callback));
     json_object_object_add(pr, "udp_drops", json_object_new_boolean(c->probe_udp_drops));
     struct json_object *sg = json_object_new_array();
     for (int i = 0; i < c->n_seq_gap; i++)
@@ -429,7 +432,7 @@ static int handle_rpc(void *ctx, const char *method, struct json_object *params,
     if (!strcmp(method, "enable") || !strcmp(method, "disable")) {
         struct json_object *fam = NULL;
         if (!params || !json_object_object_get_ex(params, "family", &fam) || !json_object_is_type(fam, json_type_string)) {
-            snprintf(errmsg, errlen, "params.family required (publish|take|services|udp_drops)");
+            snprintf(errmsg, errlen, "params.family required (publish|take|services|callback|udp_drops)");
             return -32602;
         }
         int f = family_from_name(json_object_get_string(fam));
@@ -596,7 +599,8 @@ int main(int argc, char **argv)
             char missing[512], distro[32];
             if (offsets_distro_from_path(d.cfg.shims[i].path, distro, sizeof(distro)) == 0 &&
                 !offsets_lookup(distro, d.host_arch)) {
-                printf("shim %s: FAIL (ROS 2 %s: ros2ebpf follows Rolling only)\n", d.cfg.shims[i].path, distro);
+                printf("shim %s: FAIL (ROS 2 %s: no offset table for %s)\n",
+                       d.cfg.shims[i].path, distro, d.host_arch);
                 bad = 1;
             } else if (offsets_check_shim(d.cfg.shims[i].path, missing, sizeof(missing))) {
                 printf("shim %s: FAIL (%s)\n", d.cfg.shims[i].path, missing);

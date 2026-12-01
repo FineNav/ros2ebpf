@@ -33,6 +33,7 @@ KNOWN_KEYS = {
     'probes.publish': (bool, ''),
     'probes.take': (bool, ''),
     'probes.services': (bool, ''),
+    'probes.callback': (bool, 'subscription callback / DDS + queue latency'),
     'probes.udp_drops': (bool, ''),
     'probes.seq_gap': (list, 'topics with sequence gap tracking, or "all"'),
     'topics.exclude': (list, 'topics never counted'),

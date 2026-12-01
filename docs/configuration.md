@@ -23,7 +23,7 @@ Set `robot:` only if you do not run a collector that adds the `robot` label ([de
 | `discover_shims` | `true` | scan `/proc/<pid>/maps` every 5 s for shims in containers |
 | `identity.read_environ` | `true` | read `ROS_DOMAIN_ID`, `RMW_IMPLEMENTATION`, `ROS_LOCALHOST_ONLY`; needs `CAP_SYS_PTRACE` |
 | `identity.default_domain_id` | `0` | when the variable is unset |
-| `probes.publish/take/services/udp_drops` | `true` | probe families |
+| `probes.publish/take/services/callback/udp_drops` | `true` | probe families; `callback` needs `take` and a sibling `librclcpp.so` (subscription callback / DDS + queue latency) |
 | `probes.seq_gap` | `[]` | topics with sequence-gap tracking on take, or `all` |
 | `topics.exclude` | `[/parameter_events, /rosout]` | never counted (an explicit `[]` clears the default) |
 | `histogram_buckets_seconds` | 0.5 ms … 1 s (10 bounds) | inter-publish interval histogram, ≤ 15 bounds |

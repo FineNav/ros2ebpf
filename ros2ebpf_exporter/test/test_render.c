@@ -90,10 +90,26 @@ int main(void)
     add_endpoint(&s, 999, 0x1000, ROS2EBPF_KIND_PUBLISHER, "/unresolved", "rmw_fastrtps_cpp", 1, 0, 0);
     add_endpoint(&s, 100, 0x5000, ROS2EBPF_KIND_PUBLISHER, "", "rmw_fastrtps_cpp", 1, 0, ROS2EBPF_F_NAME_FAIL);
 
+    /* two subscriptions with the same labels: latency must merge min/max, not sum */
+    s.endpoints[4].stats.dds_lat_min_ns = 1000000;  s.endpoints[4].stats.dds_lat_max_ns = 5000000;
+    s.endpoints[4].stats.dds_lat_sum_ns = 10000000; s.endpoints[4].stats.dds_lat_cnt = 4;
+    s.endpoints[4].stats.cb_lat_min_ns = 2000000;   s.endpoints[4].stats.cb_lat_max_ns = 8000000;
+    s.endpoints[4].stats.cb_lat_sum_ns = 20000000;  s.endpoints[4].stats.cb_lat_cnt = 4;
+    s.endpoints[4].stats.queue_lat_min_ns = 100000; s.endpoints[4].stats.queue_lat_max_ns = 1000000;
+    s.endpoints[4].stats.queue_lat_sum_ns = 2000000; s.endpoints[4].stats.queue_lat_cnt = 4;
+    add_endpoint(&s, 200, 0x6000, ROS2EBPF_KIND_SUBSCRIPTION, "/chatter", "rmw_fastrtps_cpp", 0, 0, ROS2EBPF_F_SEQ_GAP);
+    s.endpoints[10].stats.dds_lat_min_ns = 500000;  s.endpoints[10].stats.dds_lat_max_ns = 9000000;
+    s.endpoints[10].stats.dds_lat_sum_ns = 20000000; s.endpoints[10].stats.dds_lat_cnt = 2;
+    s.endpoints[10].stats.cb_lat_min_ns = 1000000;  s.endpoints[10].stats.cb_lat_max_ns = 10000000;
+    s.endpoints[10].stats.cb_lat_sum_ns = 10000000; s.endpoints[10].stats.cb_lat_cnt = 2;
+    s.endpoints[10].stats.queue_lat_min_ns = 50000; s.endpoints[10].stats.queue_lat_max_ns = 2000000;
+    s.endpoints[10].stats.queue_lat_sum_ns = 1000000; s.endpoints[10].stats.queue_lat_cnt = 2;
+
     s.udp_ok = 1;
     s.udp[s.n_udp].key.lport = 7400; s.udp[s.n_udp++].stats.drops = 4;
     s.udp[s.n_udp].key.lport = 7401; s.udp[s.n_udp++].stats.drops = 1;
     s.self[ROS2EBPF_SC_NAME_READ_FAIL] = 1;
+    s.self[ROS2EBPF_SC_CB_STALE] = 3;
 
     struct ros2ebpf_expectation exp[2] = {
         { .topic = "/chatter", .hz = 10, .takers = 1 },
@@ -132,6 +148,18 @@ int main(void)
     CHECK(strstr(t, "ros2_rmw_take_total{host=\"main\",domain_id=\"7\",comm=\"listener\",topic=\"/chatter\"} 20\n"));
     CHECK(strstr(t, "ros2_rmw_take_seq_gap_total{host=\"main\",domain_id=\"7\",comm=\"listener\",topic=\"/chatter\"} 2\n"));
     CHECK(strstr(t, "ros2_rmw_take_seq_lost_total{host=\"main\",domain_id=\"7\",comm=\"listener\",topic=\"/chatter\"} 5\n"));
+    /* latency summaries: min/max merged, avg = sum/count */
+    CHECK(strstr(t, "ros2_dds_transport_latency_seconds_min{host=\"main\",domain_id=\"7\",comm=\"listener\",topic=\"/chatter\"} 0.0005\n"));
+    CHECK(strstr(t, "ros2_dds_transport_latency_seconds_max{host=\"main\",domain_id=\"7\",comm=\"listener\",topic=\"/chatter\"} 0.009\n"));
+    CHECK(strstr(t, "ros2_dds_transport_latency_seconds_avg{host=\"main\",domain_id=\"7\",comm=\"listener\",topic=\"/chatter\"} 0.005\n"));
+    CHECK(strstr(t, "ros2_callback_latency_seconds_min{host=\"main\",domain_id=\"7\",comm=\"listener\",topic=\"/chatter\"} 0.001\n"));
+    CHECK(strstr(t, "ros2_callback_latency_seconds_max{host=\"main\",domain_id=\"7\",comm=\"listener\",topic=\"/chatter\"} 0.01\n"));
+    CHECK(strstr(t, "ros2_callback_latency_seconds_avg{host=\"main\",domain_id=\"7\",comm=\"listener\",topic=\"/chatter\"} 0.005\n"));
+    CHECK(strstr(t, "ros2_callback_queue_latency_seconds_min{host=\"main\",domain_id=\"7\",comm=\"listener\",topic=\"/chatter\"} 5e-05\n"));
+    CHECK(strstr(t, "ros2_callback_queue_latency_seconds_max{host=\"main\",domain_id=\"7\",comm=\"listener\",topic=\"/chatter\"} 0.002\n"));
+    CHECK(strstr(t, "ros2_callback_queue_latency_seconds_avg{host=\"main\",domain_id=\"7\",comm=\"listener\",topic=\"/chatter\"} 0.0005\n"));
+    CHECK(!strstr(t, "ros2_dds_transport_latency_seconds_min{host=\"main\",domain_id=\"0\",comm=\"talker\""));
+    CHECK(strstr(t, "ros2ebpf_callback_correlation_stale_total{host=\"main\"} 3\n"));
     /* services */
     CHECK(strstr(t, "ros2_rmw_service_request_total{host=\"main\",domain_id=\"7\",comm=\"listener\",service=\"/add_two_ints\",side=\"client\"} 3\n"));
     CHECK(strstr(t, "ros2_rmw_service_response_total{host=\"main\",domain_id=\"7\",comm=\"listener\",service=\"/add_two_ints\",side=\"client\"} 2\n"));
@@ -155,7 +183,7 @@ int main(void)
     CHECK(strstr(t, "ros2ebpf_unnamed_endpoints{host=\"main\"} 1\n"));
     CHECK(strstr(t, "ros2ebpf_name_read_failures_total{host=\"main\"} 1\n"));
     CHECK(strstr(t, "ros2ebpf_environ_read_failures_total{host=\"main\"} 1\n"));
-    CHECK(strstr(t, "ros2ebpf_map_entries{host=\"main\",map=\"endpoints\"} 10\n"));
+    CHECK(strstr(t, "ros2ebpf_map_entries{host=\"main\",map=\"endpoints\"} 11\n"));
 
     /* robot fallback label and rmw label */
     o.robot = "amr-07";

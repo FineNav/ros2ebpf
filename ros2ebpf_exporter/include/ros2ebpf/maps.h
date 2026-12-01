@@ -20,7 +20,7 @@
 #endif
 
 /* Bump whenever a struct or map in this file changes layout. */
-#define ROS2EBPF_MAP_ABI 1
+#define ROS2EBPF_MAP_ABI 2
 
 #define ROS2EBPF_NAME_LEN      128   /* topic / service name, truncated */
 #define ROS2EBPF_RMW_ID_LEN     32   /* implementation_identifier, truncated */
@@ -67,6 +67,23 @@ struct ros2ebpf_endpoint_stats {
     __u64 seq_lost;                           /* sum of (seq - last_seq - 1) over gap events */
     __u64 period_sum_ns;                      /* sum of inter-hit intervals (histogram _sum) */
     __u64 hist[ROS2EBPF_HIST_BUCKETS];        /* inter-hit interval histogram, cumulative in exporter */
+
+    /* Latency summaries, populated on subscription endpoints. min == 0 means
+     * "no samples yet" (a zero latency is not reported by the probes). */
+    __u64 dds_lat_min_ns;                     /* received_timestamp - source_timestamp */
+    __u64 dds_lat_max_ns;
+    __u64 dds_lat_sum_ns;
+    __u64 dds_lat_cnt;
+
+    __u64 cb_lat_min_ns;                      /* rmw take return -> execute_subscription return */
+    __u64 cb_lat_max_ns;
+    __u64 cb_lat_sum_ns;
+    __u64 cb_lat_cnt;
+
+    __u64 queue_lat_min_ns;                   /* received_timestamp -> rmw take (DDS queue wait) */
+    __u64 queue_lat_max_ns;
+    __u64 queue_lat_sum_ns;
+    __u64 queue_lat_cnt;
 };
 
 /* Per-endpoint cold facts, written once at first sight. */
@@ -102,7 +119,10 @@ struct ros2ebpf_config {
     __u32 name_off_client;                    /* offsetof(rmw_client_t, service_name) */
     __u32 name_off_service;                   /* offsetof(rmw_service_t, service_name) */
     __u32 msginfo_off_pubseq;                 /* offsetof(rmw_message_info_t, publication_sequence_number) */
+    __u32 msginfo_off_src_ts;                 /* offsetof(rmw_message_info_t, source_timestamp) */
+    __u32 msginfo_off_recv_ts;                /* offsetof(rmw_message_info_t, received_timestamp) */
     __u32 default_flags;                      /* flags for names absent from `name_filter` (ROS2EBPF_F_SEQ_GAP or 0) */
+    __u64 rt_to_mono_ns;                      /* CLOCK_MONOTONIC - CLOCK_REALTIME, for DDS wall-clock -> bpf_ktime_get_ns() */
 };
 
 /* Events pushed to the `events` ring buffer. */
@@ -134,6 +154,7 @@ enum ros2ebpf_self_counter {
     ROS2EBPF_SC_ID_READ_FAIL   = 1,           /* implementation_identifier unreadable */
     ROS2EBPF_SC_RINGBUF_FULL   = 2,           /* event dropped: ring buffer full */
     ROS2EBPF_SC_MAP_FULL       = 3,           /* endpoint entry not created: map full */
+    ROS2EBPF_SC_CB_STALE       = 4,           /* callback correlation had no fresh take on this thread */
     ROS2EBPF_SC_COUNT          = 8,
 };
 

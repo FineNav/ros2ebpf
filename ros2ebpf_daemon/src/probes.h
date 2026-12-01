@@ -7,7 +7,7 @@
 #include "offsets.h"
 #include "ros2ebpf/exporter.h"
 
-enum family { FAM_PUBLISH = 0, FAM_TAKE, FAM_SERVICES, FAM_UDP_DROPS, FAM_COUNT };
+enum family { FAM_PUBLISH = 0, FAM_TAKE, FAM_SERVICES, FAM_CALLBACK, FAM_UDP_DROPS, FAM_COUNT };
 extern const char *family_names[FAM_COUNT];
 int family_from_name(const char *s);
 
@@ -17,6 +17,8 @@ int family_from_name(const char *s);
  * keys uprobes by inode, so (dev, ino) identifies a shim across containers. */
 struct shim {
     char path[512];           /* path used for attach; may be /proc/<pid>/root/... */
+    char rclcpp_path[512];    /* sibling librclcpp.so for the callback uprobes */
+    int has_rclcpp;           /* rclcpp_path exists and was resolved */
     dev_t dev;
     ino_t ino;
     char distro[32];

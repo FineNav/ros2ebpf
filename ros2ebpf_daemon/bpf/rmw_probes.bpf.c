@@ -116,6 +116,20 @@ struct {
     __type(value, struct take_args);
 } take_args SEC(".maps");
 
+/* Per-thread handoff from a successful rmw_take to the rclcpp executor that
+ * runs the subscription callback right after it. */
+struct cb_ctx {
+    __u64 handle;                    /* rmw subscription handle */
+    __u64 take_ts;                   /* bpf_ktime_get_ns() at take return */
+};
+
+struct {
+    __uint(type, BPF_MAP_TYPE_HASH);
+    __uint(max_entries, 8192);
+    __type(key, __u64);
+    __type(value, struct cb_ctx);
+} cb_ctx SEC(".maps");
+
 /* ---- helpers ------------------------------------------------------------ */
 
 static __always_inline __u32 cur_pid(void)
@@ -247,6 +261,30 @@ static __always_inline void record_interval(struct ros2ebpf_endpoint_stats *st, 
     __sync_fetch_and_add(&st->hist[b & (ROS2EBPF_HIST_BUCKETS - 1)], 1);
 }
 
+/* Bounded min/max/sum/count summary. `min == 0` means "no samples".
+ * cmpxchg keeps min/max exact under concurrency; the 16-try bound keeps the
+ * verifier happy and retries are only needed when two cpus race. */
+static __always_inline void lat_add(__u64 *mn, __u64 *mx, __u64 *sum, __u64 *cnt, __u64 v)
+{
+    __sync_fetch_and_add(sum, v);
+    __sync_fetch_and_add(cnt, 1);
+
+    __u64 cur = *mn;
+    for (int i = 0; i < 16 && (cur == 0 || v < cur); i++) {
+        __u64 old = __sync_val_compare_and_swap(mn, cur, v);
+        if (old == cur)
+            break;
+        cur = old;
+    }
+    cur = *mx;
+    for (int i = 0; i < 16 && v > cur; i++) {
+        __u64 old = __sync_val_compare_and_swap(mx, cur, v);
+        if (old == cur)
+            break;
+        cur = old;
+    }
+}
+
 /* ---- publishers --------------------------------------------------------- */
 
 static __always_inline int on_publish(struct pt_regs *ctx)
@@ -301,14 +339,39 @@ static __always_inline int on_take_return(struct pt_regs *ctx, __u8 kind, int se
         return 0;
 
     __u64 now = bpf_ktime_get_ns();
+    __u32 zero = 0;
+    const struct ros2ebpf_config *cfg = bpf_map_lookup_elem(&config, &zero);
     struct ros2ebpf_endpoint_stats *st = lookup_or_create(args.handle, kind, now);
     if (!st)
         return 0;
     __sync_fetch_and_add(secondary ? &st->count2 : &st->count, 1);
 
+    if (kind == ROS2EBPF_KIND_SUBSCRIPTION && args.info_ptr && cfg) {
+        /* DDS transport latency = received - source (both wall-clock ns).
+         * Queue latency = take (monotonic) - received (converted to monotonic). */
+        __u64 src = 0, recv = 0;
+        bpf_probe_read_user(&src, sizeof(src),
+                            (void *)(args.info_ptr + cfg->msginfo_off_src_ts));
+        bpf_probe_read_user(&recv, sizeof(recv),
+                            (void *)(args.info_ptr + cfg->msginfo_off_recv_ts));
+        if (src && recv > src && recv - src < 10000000000ull) {
+            __u64 dt = recv - src;
+            lat_add(&st->dds_lat_min_ns, &st->dds_lat_max_ns,
+                    &st->dds_lat_sum_ns, &st->dds_lat_cnt, dt);
+        }
+        __u64 recv_mono = recv + cfg->rt_to_mono_ns;
+        if (recv && now > recv_mono && now - recv_mono < 10000000000ull) {
+            __u64 dt = now - recv_mono;
+            lat_add(&st->queue_lat_min_ns, &st->queue_lat_max_ns,
+                    &st->queue_lat_sum_ns, &st->queue_lat_cnt, dt);
+        }
+        /* Hand the handle/timestamp to the rclcpp executor uretprobe: it runs
+         * the callback right after this take on the same thread. */
+        struct cb_ctx c = { .handle = args.handle, .take_ts = now };
+        bpf_map_update_elem(&cb_ctx, &tid, &c, BPF_ANY);
+    }
+
     if (kind == ROS2EBPF_KIND_SUBSCRIPTION && (st->flags & ROS2EBPF_F_SEQ_GAP) && args.info_ptr) {
-        __u32 zero = 0;
-        const struct ros2ebpf_config *cfg = bpf_map_lookup_elem(&config, &zero);
         if (!cfg)
             return 0;
         __u64 seq = 0;
@@ -371,6 +434,52 @@ SEC("uretprobe/rmw_take_request")
 int BPF_URETPROBE(rmw_take_request_exit)
 {
     return on_take_return(ctx, ROS2EBPF_KIND_SERVICE, 0);
+}
+
+/* ---- rclcpp subscription callback --------------------------------------- */
+
+/* librclcpp.so: rclcpp::Executor::execute_subscription. The executor takes the
+ * message on this very thread before invoking the user callback, so the handle
+ * handed over by the take uretprobe identifies the subscription being handled. */
+
+SEC("uprobe/execute_subscription")
+int BPF_UPROBE(rclcpp_execute_subscription_enter)
+{
+    __u64 tid = bpf_get_current_pid_tgid();
+    /* Drop a leftover from a take that never reached a callback (executor
+     * retry, service/client take, or a process that exited mid-spin). */
+    if (bpf_map_lookup_elem(&cb_ctx, &tid))
+        self_inc(ROS2EBPF_SC_CB_STALE);
+    bpf_map_delete_elem(&cb_ctx, &tid);
+    return 0;
+}
+
+SEC("uretprobe/execute_subscription")
+int BPF_URETPROBE(rclcpp_execute_subscription_exit)
+{
+    __u64 tid = bpf_get_current_pid_tgid();
+    struct cb_ctx *c = bpf_map_lookup_elem(&cb_ctx, &tid);
+    if (!c)
+        return 0;
+    struct cb_ctx taken = *c;
+    bpf_map_delete_elem(&cb_ctx, &tid);
+
+    /* Time from the message becoming available to the callback returning:
+     * essentially the user callback execution time. */
+    __u64 now = bpf_ktime_get_ns();
+    if (!taken.handle || !taken.take_ts || now <= taken.take_ts)
+        return 0;
+    __u64 dt = now - taken.take_ts;
+    if (dt >= 10000000000ull)
+        return 0;
+
+    struct ros2ebpf_endpoint_key key = {};
+    key.pid = (__u32)(tid >> 32);
+    key.handle = taken.handle;
+    struct ros2ebpf_endpoint_stats *st = bpf_map_lookup_elem(&endpoints, &key);
+    if (st)
+        lat_add(&st->cb_lat_min_ns, &st->cb_lat_max_ns, &st->cb_lat_sum_ns, &st->cb_lat_cnt, dt);
+    return 0;
 }
 
 /* rmw_send_response(service, request_header, response) */

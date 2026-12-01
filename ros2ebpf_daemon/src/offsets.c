@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 /*
- * Struct offsets of the rmw handles. ros2ebpf follows ROS 2 Rolling only
- * (fujitatomoya/ros2ebpf#15): the table has one row per supported
- * architecture, and CI regenerates the values from the rmw headers of mainline
- * on every commit (check_rmw_offsets in scripts/github_workflows.sh) so a
- * layout change on mainline fails the build until the row is updated. The
- * public rmw handles start with { implementation_identifier, data, <name> }
- * and rmw_message_info_t carries publication_sequence_number at offset 16 on
- * both LP64 targets, hence the identical values. The row in use is exported
- * per host as ros2ebpf_host_info{offset_table="rolling/<arch>"}.
- * ros2ebpf_daemon/offsets/gen.sh prints the row for a given Rolling install.
+ * Struct offsets of the rmw handles. Upstream follows ROS 2 Rolling only
+ * (fujitatomoya/ros2ebpf#15) and CI regenerates the Rolling values from the
+ * mainline rmw headers on every commit (check_rmw_offsets in
+ * scripts/github_workflows.sh). This build also registers Humble: the public
+ * rmw handles start with { implementation_identifier, data, <name> } and
+ * rmw_message_info_t carries publication_sequence_number at offset 16 on both
+ * LP64 targets, so Humble has the same values as Rolling (verified against the
+ * humble rmw headers). The row in use is exported per host as
+ * ros2ebpf_host_info{offset_table="<distro>/<arch>"}.
+ * ros2ebpf_daemon/offsets/gen.sh prints the row for a given install.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -23,8 +23,10 @@
 #include "offsets.h"
 
 static const struct offset_entry table[] = {
-    { "rolling", "x86_64",  16, 16 },
-    { "rolling", "aarch64", 16, 16 },
+    { "rolling", "x86_64",  16, 16, 0, 8 },
+    { "rolling", "aarch64", 16, 16, 0, 8 },
+    { "humble",  "x86_64",  16, 16, 0, 8 },
+    { "humble",  "aarch64", 16, 16, 0, 8 },
 };
 
 const struct offset_entry *offsets_lookup(const char *distro, const char *arch)
@@ -61,6 +63,8 @@ void offsets_apply(const struct offset_entry *e, struct ros2ebpf_config *cfg)
 {
     cfg->name_off_pub = cfg->name_off_sub = cfg->name_off_client = cfg->name_off_service = e->name_off;
     cfg->msginfo_off_pubseq = e->msginfo_pubseq;
+    cfg->msginfo_off_src_ts = e->msginfo_src_ts;
+    cfg->msginfo_off_recv_ts = e->msginfo_recv_ts;
 }
 
 static const char *required_syms[] = {

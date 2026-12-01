@@ -23,7 +23,7 @@ struct config {
     int discover_shims;       /* scan /proc/<pid>/maps for shims in containers */
     int read_environ;
     int default_domain_id;
-    int probe_publish, probe_take, probe_services, probe_udp_drops;
+    int probe_publish, probe_take, probe_services, probe_callback, probe_udp_drops;
     int seq_gap_all;          /* probes.seq_gap: all */
     char seq_gap[CFG_MAX_NAMES][ROS2EBPF_NAME_LEN];
     int n_seq_gap;

@@ -26,6 +26,9 @@ struct series {
     struct series_key key;
     __u64 count, count2, seq_gaps, seq_lost, period_sum_ns;
     __u64 hist[ROS2EBPF_HIST_BUCKETS];
+    __u64 dds_min, dds_max, dds_sum, dds_cnt;        /* DDS transport latency */
+    __u64 cb_min, cb_max, cb_sum, cb_cnt;            /* callback processing time */
+    __u64 queue_min, queue_max, queue_sum, queue_cnt; /* DDS receive -> app take */
 };
 
 static int cmp_pid(const void *a, const void *b)
@@ -120,6 +123,60 @@ static void fmt_seconds(char *out, size_t n, __u64 ns)
     snprintf(out, n, "%.9g", (double)ns / 1e9);
 }
 
+static __u64 min_nonzero(__u64 a, __u64 b)
+{
+    if (!a) return b;
+    if (!b) return a;
+    return a < b ? a : b;
+}
+
+static __u64 max_u64(__u64 a, __u64 b)
+{
+    return a > b ? a : b;
+}
+
+enum latency_kind { LAT_DDS = 0, LAT_CB, LAT_QUEUE };
+
+static void latency_values(const struct series *x, enum latency_kind k,
+                           __u64 *mn, __u64 *mx, __u64 *sum, __u64 *cnt)
+{
+    switch (k) {
+    case LAT_DDS:   *mn = x->dds_min;   *mx = x->dds_max;   *sum = x->dds_sum;   *cnt = x->dds_cnt;   break;
+    case LAT_CB:    *mn = x->cb_min;    *mx = x->cb_max;    *sum = x->cb_sum;    *cnt = x->cb_cnt;    break;
+    case LAT_QUEUE: *mn = x->queue_min; *mx = x->queue_max; *sum = x->queue_sum; *cnt = x->queue_cnt; break;
+    }
+}
+
+/* One min/max/avg trio for a latency field of the subscription series. */
+static int latency_block(struct ros2ebpf_buf *b, const struct ros2ebpf_export_opts *o,
+                         const struct series *ser, size_t n, enum latency_kind k,
+                         const char *metric, const char *help)
+{
+    int rc = 0;
+    static const char *suffix[3] = { "_min", "_max", "_avg" };
+    static const char *what[3] = { "minimum", "maximum", "average" };
+    for (int f = 0; f < 3 && !rc; f++) {
+        char name[128], h[256];
+        snprintf(name, sizeof(name), "%s%s", metric, suffix[f]);
+        snprintf(h, sizeof(h), "%s (%s, seconds).", help, what[f]);
+        rc = header(b, name, "gauge", h);
+        for (size_t i = 0; i < n && !rc; i++) {
+            const struct series *x = &ser[i];
+            __u64 mn, mx, sum, cnt, v;
+            latency_values(x, k, &mn, &mx, &sum, &cnt);
+            if (x->key.kind != ROS2EBPF_KIND_SUBSCRIPTION || !cnt)
+                continue;
+            v = (f == 0) ? mn : (f == 1) ? mx : sum / cnt;
+            char val[32];
+            fmt_seconds(val, sizeof(val), v);
+            rc = ros2ebpf_buf_printf(b, "%s", name);
+            rc = rc ?: labels(b, o, x, "topic");
+            rc = rc ?: ros2ebpf_buf_printf(b, " %s\n", val);
+        }
+    }
+    return rc;
+}
+
 int ros2ebpf_render(const struct ros2ebpf_snapshot *s, const struct ros2ebpf_export_opts *o,
                     struct ros2ebpf_buf *b)
 {
@@ -184,6 +241,12 @@ int ros2ebpf_render(const struct ros2ebpf_snapshot *s, const struct ros2ebpf_exp
         x->seq_lost = e->stats.seq_lost;
         x->period_sum_ns = e->stats.period_sum_ns;
         memcpy(x->hist, e->stats.hist, sizeof(x->hist));
+        x->dds_min = e->stats.dds_lat_min_ns;   x->dds_max = e->stats.dds_lat_max_ns;
+        x->dds_sum = e->stats.dds_lat_sum_ns;   x->dds_cnt = e->stats.dds_lat_cnt;
+        x->cb_min = e->stats.cb_lat_min_ns;     x->cb_max = e->stats.cb_lat_max_ns;
+        x->cb_sum = e->stats.cb_lat_sum_ns;     x->cb_cnt = e->stats.cb_lat_cnt;
+        x->queue_min = e->stats.queue_lat_min_ns; x->queue_max = e->stats.queue_lat_max_ns;
+        x->queue_sum = e->stats.queue_lat_sum_ns; x->queue_cnt = e->stats.queue_lat_cnt;
     }
     free(procs);
 
@@ -199,6 +262,15 @@ int ros2ebpf_render(const struct ros2ebpf_snapshot *s, const struct ros2ebpf_exp
                 ser[w].period_sum_ns += ser[r].period_sum_ns;
                 for (int k = 0; k < ROS2EBPF_HIST_BUCKETS; k++)
                     ser[w].hist[k] += ser[r].hist[k];
+                ser[w].dds_min = min_nonzero(ser[w].dds_min, ser[r].dds_min);
+                ser[w].dds_max = max_u64(ser[w].dds_max, ser[r].dds_max);
+                ser[w].dds_sum += ser[r].dds_sum;   ser[w].dds_cnt += ser[r].dds_cnt;
+                ser[w].cb_min = min_nonzero(ser[w].cb_min, ser[r].cb_min);
+                ser[w].cb_max = max_u64(ser[w].cb_max, ser[r].cb_max);
+                ser[w].cb_sum += ser[r].cb_sum;     ser[w].cb_cnt += ser[r].cb_cnt;
+                ser[w].queue_min = min_nonzero(ser[w].queue_min, ser[r].queue_min);
+                ser[w].queue_max = max_u64(ser[w].queue_max, ser[r].queue_max);
+                ser[w].queue_sum += ser[r].queue_sum; ser[w].queue_cnt += ser[r].queue_cnt;
             } else {
                 ser[++w] = ser[r];
             }
@@ -269,6 +341,17 @@ int ros2ebpf_render(const struct ros2ebpf_snapshot *s, const struct ros2ebpf_exp
             rc = rc ?: ros2ebpf_buf_printf(b, " %llu\n", (unsigned long long)ser[i].seq_lost);
         }
     }
+
+    /* ---- latency summaries (subscription endpoints only) ---- */
+    rc = rc ?: latency_block(b, o, ser, n, LAT_DDS,
+                             "ros2_dds_transport_latency_seconds",
+                             "DDS transport latency: message_info.received_timestamp minus source_timestamp.");
+    rc = rc ?: latency_block(b, o, ser, n, LAT_CB,
+                             "ros2_callback_latency_seconds",
+                             "Subscription callback processing time: take return to executor return.");
+    rc = rc ?: latency_block(b, o, ser, n, LAT_QUEUE,
+                             "ros2_callback_queue_latency_seconds",
+                             "Time a received message waited in the DDS queue before the application took it.");
 
     rc = rc ?: header(b, "ros2_rmw_service_request_total", "counter",
                       "Service requests: side=client counts rmw_send_request, side=server counts taken rmw_take_request.");
@@ -441,6 +524,9 @@ int ros2ebpf_render(const struct ros2ebpf_snapshot *s, const struct ros2ebpf_exp
                "%llu", (unsigned long long)s->self[ROS2EBPF_SC_RINGBUF_FULL]);
     SELF_GAUGE("ros2ebpf_map_full_total", "counter", "Endpoint entries not created because the map was full.",
                "%llu", (unsigned long long)s->self[ROS2EBPF_SC_MAP_FULL]);
+    SELF_GAUGE("ros2ebpf_callback_correlation_stale_total", "counter",
+               "Stale take-to-callback correlations dropped at execute_subscription entry.",
+               "%llu", (unsigned long long)s->self[ROS2EBPF_SC_CB_STALE]);
     SELF_GAUGE("ros2ebpf_environ_read_failures_total", "counter", "Processes whose /proc/<pid>/environ could not be read (domain_id=unknown).",
                "%llu", (unsigned long long)o->environ_read_failures);
     SELF_GAUGE("ros2ebpf_identity_resolve_failures_total", "counter", "Processes that exited before their identity could be resolved.",

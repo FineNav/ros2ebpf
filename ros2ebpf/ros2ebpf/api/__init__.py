@@ -38,7 +38,7 @@ DEFAULT_SOCKET = '/run/ros2ebpf/control.sock'
 DEFAULT_FLEET = '/etc/ros2ebpf/fleet.yaml'
 DEFAULT_CONFIG = '/etc/ros2ebpf/config.yaml'
 DEFAULT_HTTP_PORT = 9478
-FAMILIES = ('publish', 'take', 'services', 'udp_drops')
+FAMILIES = ('publish', 'take', 'services', 'callback', 'udp_drops')
 
 
 class ConnectError(Exception):

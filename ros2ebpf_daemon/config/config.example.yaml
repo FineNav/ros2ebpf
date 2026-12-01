@@ -24,6 +24,10 @@ probes:
   publish: true               # rmw_publish, rmw_publish_loaned_message
   take: true                  # rmw_take_with_info (uretprobe, counts taken == true)
   services: true              # rmw_send_request / rmw_take_response / rmw_take_request / rmw_send_response
+  # Subscription callback latency + DDS/queue latency. Needs take: true and a
+  # librclcpp.so next to each librmw_implementation.so; uprobes on
+  # rclcpp::Executor::execute_subscription (entry/return).
+  callback: true
   udp_drops: true             # tracepoint udp:udp_fail_queue_rcv_skb
   # Sequence-number gap tracking on take, per topic (or `all`). Exact only for
   # single-publisher topics and RMWs that fill publication_sequence_number.

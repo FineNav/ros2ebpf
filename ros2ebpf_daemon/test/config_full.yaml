@@ -12,6 +12,7 @@ probes:
   publish: true
   take: yes
   services: off
+  callback: false
   seq_gap: [/lidar/points, /camera/image_raw]
   udp_drops: true
 topics:

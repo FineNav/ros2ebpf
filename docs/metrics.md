@@ -33,6 +33,21 @@ Join process facts with `... * on (host, comm, domain_id) group_left (pid, conta
 | `ros2_rmw_service_response_total{side}` | counter | `server`: `rmw_send_response`; `client`: taken `rmw_take_response` |
 | `ros2_udp_rcvbuf_drop_total{port,comm}` | counter | datagrams dropped on receive because the socket queue was full; `comm` resolved from `/proc/net/udp` when the port belongs to a known ROS process |
 
+### Latency summaries (subscription endpoints, `callback` probe enabled)
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `ros2_dds_transport_latency_seconds_{min,max,avg}` | gauge | DDS transport time: `received_timestamp - source_timestamp` from `rmw_message_info_t` |
+| `ros2_callback_queue_latency_seconds_{min,max,avg}` | gauge | Time a received message waited before the application took it (`take - received`, clocks aligned by the daemon) |
+| `ros2_callback_latency_seconds_{min,max,avg}` | gauge | Subscription callback processing time: take return → `execute_subscription` return |
+
+`min == 0` means "no samples", so series are omitted until the first message.
+The three groups decompose end-to-end latency (publish → callback return) into
+DDS transport + DDS queue + callback processing. They use the same
+`host/robot/domain_id/comm/topic` labels as other endpoint series and require
+`probes.take: true` and `probes.callback: true`. `librclcpp.so` must be present
+next to the probed `librmw_implementation.so`.
+
 Counters disappear with their endpoint (`rmw_destroy_*`) or process.
 Pinned maps keep them across daemon restarts.
 
@@ -89,6 +104,13 @@ sum by (robot, topic) (rate(ros2_rmw_take_total[1m]))
 
 # p99 inter-publish interval (jitter) of one publisher
 histogram_quantile(0.99, sum by (le) (rate(ros2_rmw_publish_period_seconds_bucket{robot="amr-07",topic="/imu/data"}[5m])))
+
+# worst-case callback processing time per topic
+max by (robot, topic) (ros2_callback_latency_seconds_max)
+
+# average DDS transport vs callback time on /chatter
+ros2_dds_transport_latency_seconds_avg{topic="/chatter"}
+ros2_callback_latency_seconds_avg{topic="/chatter"}
 
 # service latency proxy: requests sent vs responses taken on the client side
 sum by (service) (rate(ros2_rmw_service_request_total{side="client"}[1m]))

@@ -260,7 +260,7 @@ It talks to the daemon over the control socket and never to DDS, so it works eve
 | Verb | Effect |
 |---|---|
 | `ros2 ebpf status [-v] [-q] [--host H \| --robot R]` | attached probes, map occupancy, exporter mode and health, resolved identity (host, machine_id, robot, domains seen), offset table in use |
-| `ros2 ebpf enable <publish\|take\|services\|udp_drops>` / `disable` | attach/detach a probe family at runtime; counters are kept |
+| `ros2 ebpf enable <publish\|take\|services\|callback\|udp_drops>` / `disable` | attach/detach a probe family at runtime; counters are kept |
 | `ros2 ebpf reload` | SIGHUP-equivalent: reread filters, expectations; no detach |
 | `ros2 ebpf top [--topic T] [--domain D] [--kind K] [--once]` | live per-endpoint rates computed client-side from two map reads; for bench use only (the server does this in production) |
 | `ros2 ebpf config show\|get\|set <key> <value>\|keys` | edit `/etc/ros2ebpf/config.yaml` with validation, then `reload` |

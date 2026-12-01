@@ -14,7 +14,7 @@ Every verb works locally through `/run/ros2ebpf/control.sock`, or against other 
 | `start [-c FILE] [--log-level L] [--log-file FILE] [--timeout S] [--no-sudo] [--binary P]` | spawn `ros2ebpfd` detached (via `sudo -n` when not root), wait until it answers, print the summary; exit 1 if not healthy |
 | `stop [--timeout S]` | ask the daemon to exit (counters stay in the pinned maps); exit 0 when it was not running |
 | `status [-v] [-q]` | health table; exit 1 if any configured family is not fully attached (readiness check) |
-| `enable <family>` / `disable <family>` | attach / detach `publish`, `take`, `services`, `udp_drops`; counters kept |
+| `enable <family>` / `disable <family>` | attach / detach `publish`, `take`, `services`, `callback`, `udp_drops`; counters kept |
 | `reload` | re-read config.yaml + expectations.yaml, no detach |
 | `reset [-c FILE] [--no-sudo]` | forget every endpoint, process and drop counter while the probes stay attached; counters restart from zero at the next call (a counter reset for Prometheus); with no daemon running, removes the pinned maps under `pin_root` of the config instead (through `sudo -n` when not root) |
 | `monitor [--interval S] [--view endpoints\|processes\|health] [--filter F] [--once] [--no-color]` | full-screen terminal view, no Prometheus or browser needed: endpoint rates with sparklines, processes, daemon health; `e`/`p`/`h` switch views, `/` filters, `s` sorts, `?` help, `q` quits; `--once` prints one plain frame |
